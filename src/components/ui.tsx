@@ -1,0 +1,8 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { Event, Response, Status } from "@/lib/types";
+export const labels: Record<Status,string> = { join:"参加", pending:"未定", absent:"不参加" };
+export function Header() { return <header className="header"><div className="brand">FC SOTOYAMA</div><span className="ball" aria-hidden>⚽</span></header>; }
+export function formatDate(date: string) { const d = new Date(`${date}T00:00:00`); return `${d.getMonth()+1}月${d.getDate()}日（${["日","月","火","水","木","金","土"][d.getDay()]}）`; }
+export function isPast(event: Event) { return (Date.now() - new Date(`${event.date}T23:59:59`).getTime()) / 86400000 >= 14; }
+export function EventCard({ event, responses }: { event: Event; responses: Response[] }) { const router = useRouter(); const counts = {join:0,pending:0,absent:0}; responses.filter(r=>r.eventId===event.id).forEach(r=>counts[r.status]++); const past = isPast(event); return <article className="event card" role="link" tabIndex={0} onClick={()=>router.push(`/events/${event.id}`)} onKeyDown={e=>{if(e.key==="Enter")router.push(`/events/${event.id}`)}}><div className="event-top"><span className="date">{formatDate(event.date)}</span>{past && <span className="badge done">完了</span>}</div><div className="time">{event.time}〜</div>{event.venueUrl ? <a className="venue" href={event.venueUrl} target="_blank" rel="noreferrer" onClick={e=>e.stopPropagation()}>{event.venue} ↗</a> : <span className="venue">{event.venue}</span>}<div className="counts"><span className="pill join">参加 {counts.join}</span><span className="pill pending">未定 {counts.pending}</span></div></article>; }
