@@ -11,7 +11,7 @@ type HeaderProps = {
 };
 
 export function Header({ onRefresh, refreshing = false, refreshLabel = "更新", refreshingLabel = "更新中..." }: HeaderProps) {
-  return <header className="header"><div className="brand">FC SOTOYAMA</div>{onRefresh ? <button className="header-refresh" type="button" aria-label={refreshLabel} onClick={onRefresh} disabled={refreshing}><span className={refreshing ? "ball-spin" : ""} aria-hidden>⚽</span><span>{refreshing ? refreshingLabel : refreshLabel}</span></button> : <span className="ball" aria-hidden>⚽</span>}</header>;
+  return <header className="header"><div className="brand">FC SOTOYAMA</div>{onRefresh ? <button className="header-refresh" type="button" aria-label={refreshLabel} aria-busy={refreshing || undefined} onClick={onRefresh} disabled={refreshing}><span className={refreshing ? "ball-spin" : ""} aria-hidden>⚽</span><span>{refreshing ? refreshingLabel : refreshLabel}</span></button> : <span className="ball" aria-hidden>⚽</span>}</header>;
 }
 export function formatDate(date: string, language:"ja"|"en"="ja") { const d = new Date(`${date}T00:00:00`); if(language==="en"){const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];const days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];return `${months[d.getMonth()]} ${d.getDate()} (${days[d.getDay()]})`;} return `${d.getMonth()+1}月${d.getDate()}日（${["日","月","火","水","木","金","土"][d.getDay()]}）`; }
 function tokyoParts(now=new Date()){const p=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(now);return Object.fromEntries(p.filter(x=>x.type!=="literal").map(x=>[x.type,x.value]));}
