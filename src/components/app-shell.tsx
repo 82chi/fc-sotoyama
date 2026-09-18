@@ -1,0 +1,8 @@
+"use client";
+import { createContext, useContext, useEffect, useState } from "react";
+import { Language, LANGUAGE_KEY, Theme, THEME_KEY, translations } from "@/lib/settings";
+import { BottomNav } from "./bottom-nav";
+type SettingsContextValue = { language: Language; theme: Theme; setLanguage:(value:Language)=>void; setTheme:(value:Theme)=>void; t:(key:keyof typeof translations.ja)=>string };
+const SettingsContext = createContext<SettingsContextValue | null>(null);
+export function useSettings(){const context=useContext(SettingsContext);if(!context)throw new Error("useSettings must be used within AppShell");return context;}
+export function AppShell({children}:{children:React.ReactNode}){const [ready,setReady]=useState(false);const [language,setLanguageState]=useState<Language>("ja");const [theme,setThemeState]=useState<Theme>("light");useEffect(()=>{const savedLanguage=localStorage.getItem(LANGUAGE_KEY);const savedTheme=localStorage.getItem(THEME_KEY);setLanguageState(savedLanguage==="en"?"en":"ja");setThemeState(savedTheme==="dark"?"dark":"light");setReady(true);},[]);function setLanguage(value:Language){setLanguageState(value);localStorage.setItem(LANGUAGE_KEY,value);}function setTheme(value:Theme){setThemeState(value);localStorage.setItem(THEME_KEY,value);}const value={language,theme,setLanguage,setTheme,t:(key:keyof typeof translations.ja)=>translations[language][key]};return <SettingsContext.Provider value={value}><div className={`app-shell theme-${theme}`}>{ready ? <>{children}<BottomNav/></> : <div className="app-settings-loading"><span className="spinner"/></div>}</div></SettingsContext.Provider>;}
