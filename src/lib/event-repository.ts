@@ -9,14 +9,10 @@ function read<T>(key:string,fallback:T[],guard:(v:unknown)=>v is T):T[]{if(typeo
 function write<T>(key:string,value:T[]){localStorage.setItem(key,JSON.stringify(value));}
 export function safeVenueUrl(value:string){if(!value)return "";try{const url=new URL(value);return url.protocol==="http:"||url.protocol==="https:"?url.toString():null;}catch{return null;}}
 export const eventRepository={
-  events:()=>read(EVENTS,seedEvents,isEvent), responses:()=>read(RESPONSES,seedResponses,isResponse),
   async listEvents(){return read(EVENTS,seedEvents,isEvent);}, async listResponses(){return read(RESPONSES,seedResponses,isResponse);},
   async getEvent(id:string){return (await this.listEvents()).find(event=>event.id===id);},
   async createEvent(event:Event){const all=await this.listEvents();write(EVENTS,[...all,event]);return event;},
-  create(event:Event){write(EVENTS,[...this.events(),event]);},
   async updateEvent(event:Event){const all=await this.listEvents();if(!all.some(item=>item.id===event.id))throw new Error("Event not found");write(EVENTS,all.map(item=>item.id===event.id?event:item));return event;},
-  update(event:Event){write(EVENTS,this.events().map(item=>item.id===event.id?event:item));},
   async deleteEvent(eventId:string){const events=await this.listEvents(),responses=await this.listResponses();write(EVENTS,events.filter(event=>event.id!==eventId));write(RESPONSES,responses.filter(response=>response.eventId!==eventId));},
-  remove(eventId:string){write(EVENTS,this.events().filter(event=>event.id!==eventId));write(RESPONSES,this.responses().filter(response=>response.eventId!==eventId));},
   async upsertResponse(response:Response){const all=await this.listResponses();write(RESPONSES,[...all.filter(item=>!(item.eventId===response.eventId&&item.memberId===response.memberId)),response]);return response;}
 };
