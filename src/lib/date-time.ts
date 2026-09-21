@@ -23,3 +23,10 @@ export function parseTimeOnly(value: unknown): string | null {
 }
 
 export function tokyoNowParts(now=new Date()) { const fields=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tokyo",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}).formatToParts(now); return Object.fromEntries(fields.filter(field=>field.type!=="literal").map(field=>[field.type,field.value])); }
+
+export function isPastDate(dateValue: unknown, now=new Date()) {
+  const date=parseDateOnly(dateValue);
+  if(!date)return false;
+  const current=tokyoNowParts(now);
+  return date.value<`${current.year}-${current.month}-${current.day}`;
+}

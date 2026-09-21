@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FC SOTOYAMA 操作ガイド</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f9fb}.guide{width:min(100%,520px);margin:auto}.guide img{display:block;width:100%;height:auto}
+</style>
+<main class="guide"><img id="screen" alt="FC SOTOYAMAの操作ガイド画面"></main>
+<script>
+const screen=document.querySelector('#screen');let step=1;
+function show(){screen.src=`frames/${String(step).padStart(3,'0')}.png`;step=step===12?1:step+1;}
+show();setInterval(show,6000);
+</script>
+</html>
