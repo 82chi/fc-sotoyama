@@ -9,3 +9,6 @@ out
 .env*.local
 !.env.example
 .pnpm-store
+
+.vercel
+work/
