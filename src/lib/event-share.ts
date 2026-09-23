@@ -1,6 +1,7 @@
 import type { Event } from "./types";
 import { parseDateOnly, parseTimeOnly } from "./date-time";
 import type { Language } from "./settings";
+import { PRODUCTION_HOME_URL } from "./app-config";
 
 type ShareCounts = {
   join: number;
@@ -21,15 +22,11 @@ function formatShareDate(dateValue: string, language: Language) {
   return `${date.month}月${date.day}日（${["日", "月", "火", "水", "木", "金", "土"][weekday]}）`;
 }
 
-export function eventResponseUrl(origin: string, eventId: string) {
-  return `${origin.replace(/\/$/, "")}/events/${encodeURIComponent(eventId)}/respond`;
-}
-
-export function formatEventShareText(event: Event, counts: ShareCounts, language: Language, origin: string) {
+export function formatEventShareText(event: Event, counts: ShareCounts, language: Language) {
   const time = parseTimeOnly(event.time);
   if (!time) throw new Error("Invalid event time");
 
-  const url = eventResponseUrl(origin, event.id);
+  const url = PRODUCTION_HOME_URL;
   const note = event.notes?.trim();
 
   if (language === "en") {

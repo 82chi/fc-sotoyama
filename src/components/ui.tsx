@@ -5,6 +5,7 @@ import { Event, Response, Status } from "@/lib/types";
 import { getDeviceMemberId } from "@/lib/device-member";
 import { isPastDate, parseDateOnly, parseTimeOnly, tokyoNowParts } from "@/lib/date-time";
 import { copyText, formatEventShareText } from "@/lib/event-share";
+import { APP_VERSION } from "@/lib/app-config";
 import { useSettings } from "./app-shell";
 export const labels: Record<Status,string> = { join:"参加", pending:"未定", absent:"不参加" };
 type HeaderProps = {
@@ -24,7 +25,7 @@ export function RefreshButton({ onRefresh, refreshing, refreshLabel, refreshingL
 }
 
 export function Header({ onRefresh, refreshing = false, refreshLabel = "更新", refreshingLabel = "更新中..." }: HeaderProps) {
-  return <header className="header"><div className="brand">FC SOTOYAMA</div>{onRefresh ? <RefreshButton onRefresh={onRefresh} refreshing={refreshing} refreshLabel={refreshLabel} refreshingLabel={refreshingLabel}/> : <span className="ball" aria-hidden>⚽</span>}</header>;
+  return <header className="header"><div className="brand"><span>FC SOTOYAMA</span><small>{APP_VERSION}</small></div>{onRefresh ? <RefreshButton onRefresh={onRefresh} refreshing={refreshing} refreshLabel={refreshLabel} refreshingLabel={refreshingLabel}/> : <span className="ball" aria-hidden>⚽</span>}</header>;
 }
 export function formatDate(date: string, language:"ja"|"en"="ja") { const parts=parseDateOnly(date); if(!parts)return language==="en"?"Invalid date":"日付を確認してください"; const weekday=new Date(Date.UTC(parts.year,parts.month-1,parts.day)).getUTCDay(); if(language==="en"){const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"],days=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];return `${months[parts.month-1]} ${parts.day} (${days[weekday]})`;} return `${parts.month}月${parts.day}日（${["日","月","火","水","木","金","土"][weekday]}）`; }
 export function isPast(event: Event, now=new Date()) { return isPastDate(event.date,now); }
@@ -51,7 +52,7 @@ export function EventCard({ event, responses, onCopyResult }: EventCardProps) {
 
   async function copyShareText() {
     try {
-      const shareText=formatEventShareText(safeEvent,counts,language,window.location.origin);
+      const shareText=formatEventShareText(safeEvent,counts,language);
       await copyText(shareText);
       onCopyResult?.(true);
     } catch {
@@ -59,5 +60,6 @@ export function EventCard({ event, responses, onCopyResult }: EventCardProps) {
     }
   }
 
-  return <article className="event card"><div className="event-top"><div className="event-heading">{!past&&<button className="copy-event-button" type="button" aria-label={t("copyEvent")} title={t("copyEvent")} onClick={copyShareText}><svg viewBox="0 0 24 24" aria-hidden><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></svg></button>}<Link className="event-main-link" href={`/events/${event.id}`}><div className="event-title"><span className="date">{formatDate(date.value,language)}</span><span className="time">{time}〜</span></div><span className="card-chevron" aria-hidden>›</span></Link></div>{past?<span className="badge done">{t("completed")}</span>:countdown&&<span className={`badge countdown ${started ? "started" : ""}`}>{countdown}</span>}</div>{event.venueUrl ? <a className="venue venue-link" href={event.venueUrl} target="_blank" rel="noreferrer">📍 {event.venue} ↗</a> : <span className="venue">📍 {event.venue}</span>}<div className="counts"><span className="pill join">● {t("going")} {counts.join}</span><span className="pill pending">● {t("maybe")} {counts.pending}</span></div>{!past&&<Link className="card-response" href={`/events/${event.id}/respond`}>{hasResponse?t("editResponse"):t("respond")}</Link>}</article>;
+  const detailLabel=`${formatDate(date.value,language)} ${event.venue}`;
+  return <article className="event card"><Link className="event-card-hitarea" href={`/events/${event.id}`} aria-label={detailLabel}/><div className="event-top"><div className="event-heading">{!past&&<button className="copy-event-button" type="button" aria-label={t("copyEvent")} title={t("copyEvent")} onClick={copyShareText}><svg viewBox="0 0 24 24" aria-hidden><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></svg></button>}<div className="event-main-content"><div className="event-title"><span className="date">{formatDate(date.value,language)}</span><span className="time">{time}〜</span></div><span className="card-chevron" aria-hidden>›</span></div></div>{past?<span className="badge done">{t("completed")}</span>:countdown&&<span className={`badge countdown ${started ? "started" : ""}`}>{countdown}</span>}</div>{event.venueUrl ? <a className="venue venue-link" href={event.venueUrl} target="_blank" rel="noreferrer">📍 {event.venue} ↗</a> : <span className="venue">📍 {event.venue}</span>}<div className="counts"><span className="pill join">● {t("going")} {counts.join}</span><span className="pill pending">● {t("maybe")} {counts.pending}</span></div>{!past&&<Link className="card-response" href={`/events/${event.id}/respond`}>{hasResponse?t("editResponse"):t("respond")}</Link>}</article>;
 }

@@ -22,3 +22,17 @@ export function setDeviceMemberId(memberId: string | null) {
   }
   localStorage.removeItem(DEVICE_MEMBER_ID_KEY);
 }
+
+export function setDeviceMemberIdIfUnset(memberId: string): string | null {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const currentMemberId = getDeviceMemberId();
+    if (currentMemberId) return currentMemberId;
+
+    setDeviceMemberId(memberId);
+    return getDeviceMemberId();
+  } catch {
+    return null;
+  }
+}
