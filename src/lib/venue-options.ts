@@ -6,7 +6,11 @@ export type VenueOption = { venue: string; venueUrl: string };
 
 export const venuePresets: VenueOption[] = [
   {
-    venue: "舞洲",
+    venue: "J-GREEN堺",
+    venueUrl: "https://jgreen-sakai.jp/",
+  },
+  {
+    venue: "舞洲スポーツアイランド",
     venueUrl: "https://maps.app.goo.gl/PHHpgK2ERW1zohWr9?g_st=ic",
   },
   {

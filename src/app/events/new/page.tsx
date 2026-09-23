@@ -92,8 +92,8 @@ export default function NewEvent() {
       <fieldset className="venue-picker">
         <legend>{t("venueChoice")}</legend>
         <div className="venue-mode-grid">
-          {venuePresets.map(preset => <button type="button" className={venueMode === "preset" && venue === preset.venue ? "active" : ""} onClick={() => choosePreset(preset)} key={preset.venue}>{t("presetVenue")}<small>{preset.venue}</small></button>)}
-          <button type="button" className={venueMode === "custom" ? "active" : ""} onClick={chooseCustom}>{t("customVenue")}</button>
+          {venuePresets.map(preset => <button type="button" className={venueMode === "preset" && venue === preset.venue ? "active" : ""} onClick={() => choosePreset(preset)} key={preset.venue}>{preset.venue}</button>)}
+          <button type="button" className={`venue-custom-option ${venueMode === "custom" ? "active" : ""}`} onClick={chooseCustom}>{t("customVenue")}</button>
         </div>
       </fieldset>
       {venueMode === "custom" && venueHistory.length > 0 && <div className="field recent-venues">

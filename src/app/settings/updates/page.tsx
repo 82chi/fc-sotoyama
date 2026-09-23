@@ -15,9 +15,16 @@ export default function UpdatesPage() {
     <button className="back" onClick={() => router.push("/settings")}>‹ {t("backSettings")}</button>
     <h1 className="page-title">{t("updates")}</h1>
     <div className="updates-list">
-      {appUpdates.map(update => <article className="card update-card" key={update.version}>
+      {appUpdates.map(update => <article className="card update-card" key={update.id}>
         <div className="update-heading"><strong>{update.version}</strong>{update.date&&<time>{update.date}</time>}</div>
-        {update.items.length ? <ul>{update.items.map((item,index)=><li key={index}>{item[language]}</li>)}</ul> : <p>{t("updatesPreparing")}</p>}
+        <h2>{update.title[language]}</h2>
+        <p className="update-summary">{update.summary[language]}</p>
+        <div className="update-sections">
+          {update.sections.map(section => <section key={section.title.ja}>
+            <h3>{section.title[language]}</h3>
+            <p>{section.body[language]}</p>
+          </section>)}
+        </div>
       </article>)}
     </div>
   </main>;

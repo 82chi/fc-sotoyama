@@ -1,15 +1,68 @@
 import { APP_VERSION } from "./app-config";
 
+type LocalizedText = { ja: string; en: string };
+
 export type AppUpdate = {
+  id: string;
   version: string;
   date: string | null;
-  items: { ja: string; en: string }[];
+  title: LocalizedText;
+  summary: LocalizedText;
+  sections: { title: LocalizedText; body: LocalizedText }[];
 };
 
-// The official date and release notes will be added after the v1.1 scope is approved.
 export const appUpdates: AppUpdate[] = [
-  { version: APP_VERSION, date: null, items: [] },
+  {
+    id: "v1.1-release",
+    version: APP_VERSION,
+    date: "2026-09-23",
+    title: {
+      ja: "FC SOTOYAMAがより使いやすくなりました！",
+      en: "FC SOTOYAMA is now easier to use!",
+    },
+    summary: {
+      ja: "今回のアップデートでは、予定作成や出欠回答を改善し、新しいお知らせ機能を追加しました。",
+      en: "This update improves event creation and attendance responses, and adds a new updates feature.",
+    },
+    sections: [
+      {
+        title: { ja: "予定作成がもっと簡単に", en: "Easier event creation" },
+        body: {
+          ja: "4つの定番会場を選ぶだけで、会場名とURLを自動入力できます。その他の会場は自由入力・履歴選択に対応しました。",
+          en: "Choose one of four frequently used venues to fill in its name and URL automatically. Other venues support manual entry and selection from your history.",
+        },
+      },
+      {
+        title: { ja: "出欠回答を改善", en: "Improved attendance responses" },
+        body: {
+          ja: "回答画面に予定情報を追加しました。別メンバーで回答する際の確認と、初回の端末名保存も改善しました。",
+          en: "Event details now appear on the response screen. We also improved confirmation when responding for another player and saving your player name on first use.",
+        },
+      },
+      {
+        title: { ja: "予定の共有を改善", en: "Improved event sharing" },
+        body: {
+          ja: "LINE用共有文のリンクをホーム画面に統一しました。予定情報も従来どおりコピーできます。",
+          en: "Links in LINE share text now consistently open the Home screen, while the event details can still be copied as before.",
+        },
+      },
+      {
+        title: { ja: "画面の操作性を改善", en: "Improved usability" },
+        body: {
+          ja: "予定カードのタップ範囲、詳細画面のボタンと表示速度を改善しました。",
+          en: "We expanded the tappable area of event cards and improved the buttons and loading speed on the event details screen.",
+        },
+      },
+      {
+        title: { ja: "お知らせ機能を追加", en: "Added updates" },
+        body: {
+          ja: "設定画面から更新内容を確認できます。未読のお知らせには赤丸が表示されます。",
+          en: "You can now view update details from Settings. A red dot appears when a new update is unread.",
+        },
+      },
+    ],
+  },
 ];
 
-export const latestVersion = appUpdates[0].version;
+export const latestUpdateId = appUpdates[0].id;
 export const LAST_READ_VERSION_KEY = "fc-sotoyama-last-read-version";
