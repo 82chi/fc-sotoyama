@@ -1,0 +1,135 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const ts = require('typescript');
+
+function compile(relativePath, dependencies = {}) {
+  const source = fs.readFileSync(path.resolve(__dirname, '..', relativePath), 'utf8');
+  const code = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
+  }}).outputText;
+  const exports = {};
+  vm.runInNewContext(code, { exports, require: name => {
+    if (Object.hasOwn(dependencies, name)) return dependencies[name];
+    if (name.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
+    return require(name);
+  }});
+  return exports;
+}
+const { translations } = compile('src/lib/settings.ts');
+const { HomeLoading } = compile('src/components/home-loading.tsx');
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+function mount(language = 'ja') {
+  let cursor = 0, first = true, refresh, calls = 0;
+  const slots = [], effects = [], requests = [];
+  const hooks = { ...React,
+    useState: initial => {
+      const index = cursor++;
+      if (!(index in slots)) slots[index] = initial;
+      return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value; }];
+    },
+    useRef: initial => { const index = cursor++; return slots[index] ||= { current: initial }; },
+    useCallback: callback => callback,
+    useEffect: effect => { if (first) effects.push(effect); },
+  };
+  const dependencies = {
+    react: hooks,
+    '@/components/app-shell': { useSettings: () => ({ t: key => translations[language][key] }) },
+    '@/components/home-loading': { HomeLoading },
+    '@/components/ui': {
+      Header: props => { refresh = props.onRefresh; return React.createElement('header', null, 'FC SOTOYAMA'); },
+      EventCard: ({ event }) => React.createElement('article', null, event.venue),
+      isPast: () => false,
+    },
+    '@/lib/event-repository': { eventRepository: {
+      listEvents: () => { calls++; const request = deferred(); requests.push(request); return request.promise; },
+      listResponses: () => Promise.resolve([]),
+    } },
+  };
+  const { default: Home } = compile('src/app/page.tsx', dependencies);
+  const render = () => { cursor = 0; const html = renderToStaticMarkup(React.createElement(Home)); first = false; return html; };
+  const initial = render();
+  effects.forEach(effect => effect());
+  return { initial, render, refresh: () => refresh(), requests, calls: () => calls };
+}
+
+for (const language of ['ja', 'en']) {
+  test(`${language}: loading never shows empty state; success displays events`, async () => {
+    const home = mount(language);
+    assert.ok(home.initial.includes(translations[language].loading));
+    assert.ok(!home.initial.includes(translations[language].noEvents));
+    assert.equal((home.initial.match(/class="card event skeleton"/g) || []).length, 3);
+    home.requests[0].resolve([{ id: 'mock', venue: '架空テスト会場', date: '2099-10-10' }]);
+    await flush();
+    const html = home.render();
+    assert.ok(html.includes('架空テスト会場'));
+    assert.ok(!html.includes('aria-busy="true"'));
+  });
+  test(`${language}: successful empty result shows empty state only after resolving`, async () => {
+    const home = mount(language);
+    home.requests[0].resolve([]);
+    await flush();
+    assert.ok(home.render().includes(translations[language].noEvents));
+  });
+  test(`${language}: error exits loading without showing empty state; retry recovers`, async () => {
+    const home = mount(language);
+    home.requests[0].reject(new Error('mock network failure'));
+    await flush();
+    const html = home.render();
+    assert.ok(html.includes(translations[language].refreshFailed));
+    assert.ok(!html.includes(translations[language].noEvents));
+    assert.ok(!html.includes('aria-busy="true"'));
+    const retry = home.refresh();
+    home.requests[1].resolve([]);
+    await retry;
+    assert.ok(home.render().includes(translations[language].noEvents));
+  });
+}
+
+test('refresh preserves existing events, prevents duplicate requests, and preserves data on failure', async () => {
+  const home = mount();
+  home.requests[0].resolve([{ id: 'mock', venue: '保持する架空会場', date: '2099-10-10' }]);
+  await flush(); home.render();
+  const refresh = home.refresh();
+  void home.refresh();
+  assert.equal(home.calls(), 2);
+  const html = home.render();
+  assert.ok(html.includes('保持する架空会場'));
+  assert.ok(html.includes('aria-busy="true"'));
+  assert.ok(!html.includes('class="card event skeleton"'));
+  home.requests[1].reject(new Error('mock refresh failed'));
+  await refresh;
+  const failed = home.render();
+  assert.ok(failed.includes('保持する架空会場'));
+  assert.ok(!failed.includes('aria-busy="true"'));
+});
+
+test('loading supports reduced motion and dark theme without artificial fetch delay', () => {
+  const css = fs.readFileSync(path.resolve(__dirname, '../src/components/home-loading.module.css'), 'utf8');
+  assert.ok(css.includes('prefers-reduced-motion:reduce'));
+  assert.ok(css.includes('animation:none'));
+  assert.ok(css.includes(':global(.theme-dark)'));
+  assert.ok(!fs.readFileSync(path.resolve(__dirname, '../src/app/page.tsx'), 'utf8').includes('setTimeout(resolve'));
+});
+test('refreshing an empty result does not show a premature empty state', async () => {
+  const home = mount();
+  home.requests[0].resolve([]);
+  await flush(); home.render();
+  const refresh = home.refresh();
+  assert.ok(!home.render().includes(translations.ja.noEvents));
+  home.requests[1].reject(new Error('mock refresh failure'));
+  await refresh;
+  const html = home.render();
+  assert.ok(html.includes(translations.ja.refreshFailed));
+  assert.ok(!html.includes(translations.ja.noEvents));
+});

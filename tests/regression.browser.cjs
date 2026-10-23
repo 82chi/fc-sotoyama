@@ -1,0 +1,213 @@
+// Real Next.js pages with in-memory API responses only. No real API/DB is used.
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { chromium } = require('playwright');
+const { startLocalApp, installLocalTransport } = require('./helpers/local-app.cjs');
+const productionHomeUrl = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../src/lib/app-config.ts'), 'utf8').match(/PRODUCTION_HOME_URL = "([^"]+)"/)[1];
+let app, browser;
+test.before(async () => {
+  app = await startLocalApp();
+  browser = await chromium.launch({ headless: true, channel: 'chrome' });
+});
+test.after(async () => { await browser?.close(); await app?.stop(); });
+
+const id = '10000000-0000-4000-8000-000000000001';
+const pastId = '10000000-0000-4000-8000-000000000002';
+function fixture() {
+  const events = [
+    { id, date: '2099-10-10', time: '19:45', venue: 'QA架空会場', venueUrl: 'https://example.invalid/venue', notes: 'QA架空の備考' },
+    { id: pastId, date: '2000-01-01', time: '19:00', venue: 'QA過去の会場', notes: '' },
+  ];
+  const responses = ['join', 'pending', 'absent'].map((status, index) => ({ eventId: id, memberId: `m${index + 1}`, status, comment: '', updatedAt: '2026-01-01T00:00:00Z' }));
+  const deleted = new Set();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const state = { events, responses, deleted, release, mode: 'success' };
+  state.handle = async (route, url) => {
+    const method = route.request().method();
+    const body = method === 'GET' ? null : route.request().postDataJSON();
+    const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
+    if (url.pathname === '/api/events' && method === 'GET') {
+      await gate;
+      if (state.mode === 'error') return json({ error: 'QA simulated failure' }, 500);
+      return json(state.mode === 'empty' ? [] : events.filter(event => !deleted.has(event.id)));
+    }
+    if (url.pathname === '/api/events' && method === 'POST') { events.push(body); return json(body); }
+    if (url.pathname === '/api/responses' && method === 'GET') return json(responses.filter(response => !deleted.has(response.eventId) && (!url.searchParams.has('eventId') || response.eventId === url.searchParams.get('eventId'))));
+    if (url.pathname === '/api/responses' && method === 'POST') {
+      const previous = responses.findIndex(response => response.eventId === body.eventId && response.memberId === body.memberId);
+      if (previous < 0) responses.push(body); else responses[previous] = body;
+      return json(body);
+    }
+    const event = events.find(item => url.pathname === `/api/events/${item.id}`);
+    if (event && method === 'GET') return json(event);
+    if (event && method === 'PATCH') { Object.assign(event, body); return json(event); }
+    if (event && method === 'DELETE') { deleted.add(event.id); return route.fulfill({ status: 204 }); }
+    throw new Error(`Unexpected mock request: ${method} ${url.pathname}`);
+  };
+  return state;
+}
+
+async function setup(language, theme, state) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  await installLocalTransport(context, app.baseUrl, state.handle);
+  await context.addInitScript(({ language, theme }) => {
+    if (!localStorage.getItem('qa-initialized')) {
+      localStorage.setItem('fc-sotoyama-language', language);
+      localStorage.setItem('fc-sotoyama-theme', theme);
+      localStorage.setItem('fc-sotoyama-last-read-version', 'v1.1-release');
+      localStorage.setItem('qa-initialized', '1');
+    }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.qaClipboard = value; } } });
+  }, { language, theme });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  return { context, page, errors };
+}
+
+for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
+  test(`integrated pages, 390px ${language}/${theme}`, { timeout: 60000 }, async () => {
+    const state = fixture();
+    const { context, page, errors } = await setup(language, theme, state);
+    try {
+      await page.goto(app.baseUrl);
+      await page.getByRole('status').waitFor();
+      assert.equal(await page.locator('[role="status"] [class*="ball"]').evaluate(element => getComputedStyle(element, '::before').animationName), 'none');
+      assert.equal(await page.getByText(language === 'ja' ? '予定はまだありません' : 'No events yet', { exact: true }).count(), 0);
+      state.release();
+      await page.getByText('QA架空会場', { exact: false }).waitFor();
+      assert.equal(await page.getByRole('status').count(), 0);
+      const venue = page.locator('.venue-link').first();
+      assert.equal(await venue.getAttribute('href'), 'https://example.invalid/venue');
+      assert.equal(await venue.getAttribute('target'), '_blank');
+      await page.locator('.event-card-hitarea').first().click();
+      await page.locator('.accordion-trigger').first().waitFor();
+      assert.deepEqual(await page.locator('.accordion-trigger').evaluateAll(elements => elements.map(element => element.getAttribute('aria-expanded'))), ['true', 'false', 'false']);
+      await page.locator('.accordion-trigger').nth(1).click();
+      assert.equal(await page.locator('.accordion-trigger').nth(1).getAttribute('aria-expanded'), 'true');
+      await page.locator('.sort-trigger').click();
+      await page.locator('.sort-menu button').last().click();
+      if (language === 'ja' && theme === 'light') {
+        await page.locator('a[href$="/respond"]').click();
+        await page.locator('select').selectOption('m1');
+        await page.locator('.choice.join').click();
+        await page.locator('textarea').fill('QAコメント1');
+        await page.locator('button[type="submit"]').click();
+        await page.waitForURL(`**/events/${id}?updated=1`);
+        await page.getByText('QAコメント1', { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-member-id')), 'm1');
+        await page.locator('a[href$="/respond"]').click();
+        await page.locator('.choice.pending').click();
+        await page.locator('textarea').fill('QAコメント2');
+        await page.locator('button[type="submit"]').click();
+        await page.waitForURL(`**/events/${id}?updated=1`);
+        await page.locator('.accordion-trigger').first().waitFor();
+        assert.equal(state.responses.filter(response => response.memberId === 'm1' && response.eventId === id).length, 1);
+        assert.equal(state.responses.find(response => response.memberId === 'm1').status, 'pending');
+        await page.locator('.accordion-trigger').nth(1).click();
+        await page.getByText('QAコメント2', { exact: true }).waitFor();
+        await page.locator('a[href$="/respond"]').click();
+        await page.locator('select').selectOption('m2');
+        await page.locator('.choice.absent').click();
+        await page.locator('button[type="submit"]').click();
+        await page.getByRole('dialog').waitFor();
+        await page.locator('[role="dialog"] .secondary').click();
+        assert.equal(state.responses.find(response => response.memberId === 'm2').status, 'pending');
+        await page.locator('button[type="submit"]').click();
+        await page.locator('[role="dialog"] .primary').click();
+        await page.waitForURL(`**/events/${id}?updated=1`);
+        assert.equal(state.responses.find(response => response.memberId === 'm2').status, 'absent');
+        assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-member-id')), 'm1');
+        await page.reload();
+        await page.locator('.accordion-trigger').nth(1).click();
+        await page.getByText('QAコメント2', { exact: true }).waitFor();
+        await page.locator('nav a[href="/events/new"]').click();
+        await page.locator('input[type="date"]').fill('2099-11-02');
+        await page.locator('input[type="time"]').fill('19:15');
+        await page.getByRole('button', { name: 'J-GREEN堺', exact: true }).click();
+        assert.equal(await page.locator('input[name="venueUrl"]').inputValue(), 'https://jgreen-sakai.jp/');
+        await page.locator('textarea').fill('QA新規予定');
+        await page.locator('button[type="submit"]').click();
+        await page.locator('.event').filter({ hasText: 'J-GREEN堺' }).waitFor();
+        const created = state.events.find(event => event.notes === 'QA新規予定');
+        assert.ok(created);
+        const card = page.locator('.event').filter({ hasText: 'J-GREEN堺' });
+        await card.locator('.copy-event-button').click();
+        assert.ok((await page.evaluate(() => window.qaClipboard)).includes(productionHomeUrl));
+        await card.locator('.event-card-hitarea').click();
+        await page.locator('a[href$="/edit"]').click();
+        await page.locator('input[name="venue"]').fill('QA変更会場');
+        await page.locator('button[type="submit"]').click();
+        await page.getByText('QA変更会場', { exact: false }).waitFor();
+        await page.locator('.danger-action').click();
+        await page.locator('[role="dialog"] .secondary').click();
+        assert.ok(!state.deleted.has(created.id));
+        await page.locator('.danger-action').click();
+        await page.locator('.delete-confirm').click();
+        await page.locator('.event-card-hitarea').first().waitFor();
+        assert.ok(state.deleted.has(created.id));
+        assert.ok(!state.deleted.has(id));
+        await page.locator('.toggle').click();
+        assert.ok(await page.locator('.badge.done').isVisible());
+        await page.locator('.toggle').click();
+      }
+      await page.locator('nav a[href="/players"]').click();
+      await page.locator('.player-list').waitFor();
+      await page.locator('nav a[href="/settings"]').click();
+      await page.getByRole('link', { name: 'README', exact: true }).click();
+      await page.locator('article footer').waitFor();
+      assert.equal(await page.locator('article footer').innerText(), 'v1.2');
+      assert.equal(await page.locator('article').getAttribute('lang'), language);
+      assert.ok(await page.locator(`.theme-${theme}`).count());
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.getByRole('button', { name: language === 'ja' ? '‹ 設定' : '‹ Settings', exact: true }).click();
+      await page.getByRole('link', { name: 'README', exact: true }).waitFor();
+      assert.equal(await page.locator('.updates-link-label .unread-dot').count(), 1);
+      await page.locator('a[href="/settings/updates"]').click();
+      await page.getByText(language === 'ja' ? '読み込み中の表示を改善しました' : 'Improved the loading display', { exact: true }).waitFor();
+      assert.equal(await page.locator('.update-card').count(), 2);
+      assert.ok((await page.locator('.update-card').nth(1).innerText()).includes('v1.1'));
+      assert.ok((await page.locator('.update-card').nth(1).innerText()).includes('2026-09-23'));
+      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-last-read-version')), 'v1.2-loading-ui');
+      if (language === 'ja' && theme === 'light') {
+        await page.getByRole('button', { name: '‹ 設定', exact: true }).click();
+        await page.locator('.theme-switch').click();
+        assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-theme')), 'dark');
+        await page.locator('a[href="/settings/language"]').click();
+        await page.getByRole('button', { name: /English/ }).click();
+        await page.getByRole('link', { name: 'README', exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-language')), 'en');
+        await page.getByRole('link', { name: 'README', exact: true }).click();
+        await page.getByText('Create and share events', { exact: true }).waitFor();
+        await page.reload();
+        await page.getByText('Create and share events', { exact: true }).waitFor();
+        assert.ok(await page.locator('.theme-dark').count());
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
+test('real home page: empty, network failure, retry, and stale-data refresh', async () => {
+  const state = fixture(); state.mode = 'empty'; state.release();
+  const { context, page } = await setup('en', 'dark', state);
+  try {
+    await page.goto(app.baseUrl);
+    await page.getByText('No events yet', { exact: true }).waitFor();
+    state.mode = 'error';
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.locator('.error-message[role="alert"]').waitFor();
+    assert.equal(await page.getByRole('status').count(), 0);
+    assert.equal(await page.getByText('No events yet', { exact: true }).count(), 0);
+    state.mode = 'success';
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.getByText('QA架空会場', { exact: false }).waitFor();
+    state.mode = 'error';
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.locator('.error-message[role="alert"]').waitFor();
+    assert.ok(await page.getByText('QA架空会場', { exact: false }).isVisible());
+    assert.equal(await page.getByRole('status').count(), 0);
+  } finally { await context.close(); }
+});

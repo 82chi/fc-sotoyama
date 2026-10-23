@@ -1,0 +1,14 @@
+.header { margin-bottom: 20px; }
+.content { padding: 20px; color: var(--ink); }
+.title { margin: 0; font-size: 23px; line-height: 1.35; }
+.description { margin: 14px 0 0; font-size: 17px; line-height: 1.75; }
+.section { margin-top: 24px; }
+.section h3 { margin: 0 0 10px; font-size: 19px; }
+.section ul { margin: 0; padding-left: 1.3em; font-size: 17px; line-height: 1.75; }
+.section li + li { margin-top: 4px; }
+.technologies { margin: 0; font-size: 16px; line-height: 1.65; overflow-wrap: anywhere; }
+.technologies > div { margin-top: 10px; }
+.technologies dt { display: inline; font-weight: 750; }
+.technologies dd { display: inline; margin: 0; }
+.version { margin-top: 28px; color: var(--muted); }
+.version small { font-size: 13px; }

@@ -1,5 +1,3 @@
-import { APP_VERSION } from "./app-config";
-
 type LocalizedText = { ja: string; en: string };
 
 export type AppUpdate = {
@@ -13,8 +11,22 @@ export type AppUpdate = {
 
 export const appUpdates: AppUpdate[] = [
   {
+    id: "v1.2-loading-ui",
+    version: "v1.2",
+    date: "2026-10-23",
+    title: {
+      ja: "読み込み中の表示を改善しました",
+      en: "Improved the loading display",
+    },
+    summary: {
+      ja: "予定の読み込み中に専用アニメーションを表示するようになりました。\n予定がない場合との違いが分かりやすくなりました。",
+      en: "A dedicated animation now appears while events are loading.\nIt is now easier to distinguish loading from having no events.",
+    },
+    sections: [],
+  },
+  {
     id: "v1.1-release",
-    version: APP_VERSION,
+    version: "v1.1",
     date: "2026-09-23",
     title: {
       ja: "FC SOTOYAMAがより使いやすくなりました！",
