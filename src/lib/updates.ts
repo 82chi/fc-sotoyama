@@ -13,7 +13,7 @@ export const appUpdates: AppUpdate[] = [
   {
     id: "v1.3-ui",
     version: "v1.3",
-    date: null,
+    date: "2026-11-12",
     title: {
       ja: "操作性を改善しました",
       en: "Usability improvements",

@@ -18,7 +18,7 @@ test('v1.3 version and exactly one UI notice; old notices/read-key unchanged', (
   assert.equal(updates.latestUpdateId, 'v1.3-ui');
   assert.equal(updates.appUpdates.length, 3);
   assert.equal(updates.appUpdates[0].version, 'v1.3');
-  assert.equal(updates.appUpdates[0].date, null);
+  assert.equal(updates.appUpdates[0].date, '2026-11-12');
   assert.equal(updates.appUpdates[0].sections.length, 0);
   assert.deepEqual(updates.appUpdates[0].title, { ja: '操作性を改善しました', en: 'Usability improvements' });
   assert.deepEqual(updates.appUpdates[0].summary.ja.split('\n'), [
