@@ -12,9 +12,10 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const requestInFlight = useRef(false);
-  const load = useCallback(async () => {
+  const load = useCallback(async (revalidate = false) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
+    if (revalidate) setRefreshing(true);
     setError(false);
     try {
       const [nextEvents,nextResponses] = await Promise.all([eventRepository.listEvents(),eventRepository.listResponses()]);
@@ -25,20 +26,30 @@ export default function Home() {
       setError(true);
     } finally {
       setLoading(false);
+      setRefreshing(false);
       requestInFlight.current = false;
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const revalidateWhenVisible = () => {
+      if (document.visibilityState === "visible") void load(true);
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) revalidateWhenVisible();
+    };
+    document.addEventListener("visibilitychange", revalidateWhenVisible);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", revalidateWhenVisible);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [load]);
   useEffect(() => { if(!toast)return; const timer=window.setTimeout(()=>setToast(current=>current?.id===toast.id?null:current),1800); return ()=>window.clearTimeout(timer); }, [toast]);
-  async function refresh() {
-    if (requestInFlight.current) return;
-    setRefreshing(true);
-    try { await load(); } finally { setRefreshing(false); }
-  }
   function showCopyResult(success:boolean){setToast({id:Date.now(),success});}
   const current = events.filter(e => !isPast(e)).sort((a,b)=>a.date.localeCompare(b.date)); const past = events.filter(e => isPast(e)).sort((a,b)=>b.date.localeCompare(a.date));
   return <main className="app">
-    <Header onRefresh={refresh} refreshing={loading || refreshing} refreshLabel={t("refresh")} refreshingLabel={t("refreshing")}/>
+    <Header/>
     {error&&<div className="error-message" role="alert">{t("refreshFailed")}</div>}
     <div className="section-heading"><h2 className="section-title">{t("upcoming")}</h2></div>
     {loading ? <HomeLoading label={t("loading")}/> : <>

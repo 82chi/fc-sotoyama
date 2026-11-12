@@ -13,15 +13,27 @@ const config = require('../src/lib/app-config.ts');
 const updates = require('../src/lib/updates.ts');
 const { formatEventShareText } = require('../src/lib/event-share.ts');
 
-test('v1.2 version and exactly one loading notice; old notice/read-key unchanged', () => {
-  assert.equal(config.APP_VERSION, 'v1.2');
-  assert.equal(updates.latestUpdateId, 'v1.2-loading-ui');
-  assert.equal(updates.appUpdates.length, 2);
-  assert.equal(updates.appUpdates[0].version, 'v1.2');
+test('v1.3 version and exactly one UI notice; old notices/read-key unchanged', () => {
+  assert.equal(config.APP_VERSION, 'v1.3');
+  assert.equal(updates.latestUpdateId, 'v1.3-ui');
+  assert.equal(updates.appUpdates.length, 3);
+  assert.equal(updates.appUpdates[0].version, 'v1.3');
   assert.equal(updates.appUpdates[0].date, null);
   assert.equal(updates.appUpdates[0].sections.length, 0);
-  assert.equal(updates.appUpdates[0].title.ja, '読み込み中の表示を改善しました');
-  assert.deepEqual(updates.appUpdates.slice(1), require('./fixtures/v1.1-updates.json'));
+  assert.deepEqual(updates.appUpdates[0].title, { ja: '操作性を改善しました', en: 'Usability improvements' });
+  assert.deepEqual(updates.appUpdates[0].summary.ja.split('\n'), [
+    'ホーム画面の予定表示を見やすく調整しました。',
+    '',
+    '• 開催までの残り時間の表示を改善',
+    '• 不要な更新ボタンを削除',
+    '• 参加者の並び替えを「背番号順／名前順」の2種類に整理',
+  ]);
+  assert.equal(updates.appUpdates[0].summary.en.split('\n').filter(line => line.startsWith('• ')).length, 3);
+  assert.equal(updates.appUpdates[1].id, 'v1.2-loading-ui');
+  assert.equal(updates.appUpdates[1].version, 'v1.2');
+  assert.equal(updates.appUpdates[1].date, '2026-10-23');
+  assert.equal(updates.appUpdates[1].title.ja, '読み込み中の表示を改善しました');
+  assert.deepEqual(updates.appUpdates.slice(2), require('./fixtures/v1.1-updates.json'));
   assert.equal(updates.LAST_READ_VERSION_KEY, 'fc-sotoyama-last-read-version');
 });
 test('sharing keeps the existing production homepage in both languages', () => {

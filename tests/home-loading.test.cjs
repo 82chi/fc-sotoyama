@@ -7,13 +7,13 @@ const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const ts = require('typescript');
 
-function compile(relativePath, dependencies = {}) {
+function compile(relativePath, dependencies = {}, globals = {}) {
   const source = fs.readFileSync(path.resolve(__dirname, '..', relativePath), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true,
   }}).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require: name => {
+  vm.runInNewContext(code, { ...globals, exports, require: name => {
     if (Object.hasOwn(dependencies, name)) return dependencies[name];
     if (name.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
     return require(name);
@@ -30,8 +30,10 @@ function deferred() {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function mount(language = 'ja') {
-  let cursor = 0, first = true, refresh, calls = 0;
-  const slots = [], effects = [], requests = [];
+  let cursor = 0, first = true, calls = 0;
+  const slots = [], effects = [], requests = [], cleanups = [];
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const window = new EventTarget();
   const hooks = { ...React,
     useState: initial => {
       const index = cursor++;
@@ -47,7 +49,10 @@ function mount(language = 'ja') {
     '@/components/app-shell': { useSettings: () => ({ t: key => translations[language][key] }) },
     '@/components/home-loading': { HomeLoading },
     '@/components/ui': {
-      Header: props => { refresh = props.onRefresh; return React.createElement('header', null, 'FC SOTOYAMA'); },
+      Header: props => {
+        assert.equal(props.onRefresh, undefined);
+        return React.createElement('header', null, 'FC SOTOYAMA');
+      },
       EventCard: ({ event }) => React.createElement('article', null, event.venue),
       isPast: () => false,
     },
@@ -56,11 +61,16 @@ function mount(language = 'ja') {
       listResponses: () => Promise.resolve([]),
     } },
   };
-  const { default: Home } = compile('src/app/page.tsx', dependencies);
+  const { default: Home } = compile('src/app/page.tsx', dependencies, { document, window });
   const render = () => { cursor = 0; const html = renderToStaticMarkup(React.createElement(Home)); first = false; return html; };
   const initial = render();
-  effects.forEach(effect => effect());
-  return { initial, render, refresh: () => refresh(), requests, calls: () => calls };
+  effects.forEach(effect => { const cleanup = effect(); if (cleanup) cleanups.push(cleanup); });
+  const visibility = value => {
+    document.visibilityState = value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const pageShow = persisted => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+  return { initial, render, visibility, pageShow, requests, calls: () => calls, unmount: () => cleanups.forEach(cleanup => cleanup()) };
 }
 
 for (const language of ['ja', 'en']) {
@@ -89,26 +99,29 @@ for (const language of ['ja', 'en']) {
     assert.ok(html.includes(translations[language].refreshFailed));
     assert.ok(!html.includes(translations[language].noEvents));
     assert.ok(!html.includes('aria-busy="true"'));
-    const retry = home.refresh();
+    home.visibility('visible');
     home.requests[1].resolve([]);
-    await retry;
+    await flush();
     assert.ok(home.render().includes(translations[language].noEvents));
   });
 }
 
-test('refresh preserves existing events, prevents duplicate requests, and preserves data on failure', async () => {
+test('returning preserves existing events, prevents duplicate requests, and preserves data on failure', async () => {
   const home = mount();
   home.requests[0].resolve([{ id: 'mock', venue: '保持する架空会場', date: '2099-10-10' }]);
   await flush(); home.render();
-  const refresh = home.refresh();
-  void home.refresh();
+  home.visibility('hidden');
+  home.pageShow(false);
+  assert.equal(home.calls(), 1);
+  home.visibility('visible');
+  home.pageShow(true);
   assert.equal(home.calls(), 2);
   const html = home.render();
   assert.ok(html.includes('保持する架空会場'));
   assert.ok(html.includes('aria-busy="true"'));
   assert.ok(!html.includes('class="card event skeleton"'));
   home.requests[1].reject(new Error('mock refresh failed'));
-  await refresh;
+  await flush();
   const failed = home.render();
   assert.ok(failed.includes('保持する架空会場'));
   assert.ok(!failed.includes('aria-busy="true"'));
@@ -125,11 +138,49 @@ test('refreshing an empty result does not show a premature empty state', async (
   const home = mount();
   home.requests[0].resolve([]);
   await flush(); home.render();
-  const refresh = home.refresh();
+  home.pageShow(true);
   assert.ok(!home.render().includes(translations.ja.noEvents));
   home.requests[1].reject(new Error('mock refresh failure'));
-  await refresh;
+  await flush();
   const html = home.render();
   assert.ok(html.includes(translations.ja.refreshFailed));
   assert.ok(!html.includes(translations.ja.noEvents));
+});
+
+test('restoring a cached page reloads, and unmount removes both listeners', async () => {
+  const home = mount();
+  home.requests[0].resolve([]);
+  await flush();
+  home.pageShow(true);
+  assert.equal(home.calls(), 2);
+  home.requests[1].resolve([]);
+  await flush();
+  home.unmount();
+  home.visibility('visible');
+  home.pageShow(true);
+  assert.equal(home.calls(), 2);
+});
+
+test('countdown wording retains JST boundaries and English singular forms', () => {
+  const { eventCountdown } = compile('src/components/ui.tsx', {
+    'next/link': {},
+    '@/lib/device-member': {},
+    '@/lib/date-time': compile('src/lib/date-time.ts'),
+    '@/lib/event-share': {},
+    '@/lib/app-config': {},
+    './app-shell': {},
+  });
+  const now = new Date('2026-11-12T06:45:00Z'); // 15:45 JST
+  for (const [date, time, ja, en] of [
+    ['2026-11-19', '19:45', '7日後', 'In 7 days'],
+    ['2026-11-13', '19:45', '明日', 'Tomorrow'],
+    ['2026-11-12', '19:45', '4時間後', 'In 4 hours'],
+    ['2026-11-12', '16:45', '1時間後', 'In 1 hour'],
+    ['2026-11-12', '16:44', 'まもなく', 'Starting soon'],
+    ['2026-11-12', '15:45', '開始済み', 'Started'],
+    ['2026-11-11', '19:45', null, null],
+  ]) {
+    assert.equal(eventCountdown({ date, time }, 'ja', now), ja);
+    assert.equal(eventCountdown({ date, time }, 'en', now), en);
+  }
 });

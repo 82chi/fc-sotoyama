@@ -11,6 +11,20 @@ export type AppUpdate = {
 
 export const appUpdates: AppUpdate[] = [
   {
+    id: "v1.3-ui",
+    version: "v1.3",
+    date: null,
+    title: {
+      ja: "操作性を改善しました",
+      en: "Usability improvements",
+    },
+    summary: {
+      ja: "ホーム画面の予定表示を見やすく調整しました。\n\n• 開催までの残り時間の表示を改善\n• 不要な更新ボタンを削除\n• 参加者の並び替えを「背番号順／名前順」の2種類に整理",
+      en: "Events on the home screen are now easier to read.\n\n• Made event countdowns clearer\n• Removed the unnecessary refresh button\n• Simplified attendee sorting to two options: jersey number or name",
+    },
+    sections: [],
+  },
+  {
     id: "v1.2-loading-ui",
     version: "v1.2",
     date: "2026-10-23",

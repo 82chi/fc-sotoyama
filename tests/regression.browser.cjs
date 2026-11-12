@@ -13,12 +13,14 @@ test.after(async () => { await browser?.close(); await app?.stop(); });
 
 const id = '10000000-0000-4000-8000-000000000001';
 const pastId = '10000000-0000-4000-8000-000000000002';
+const fixtureNow = new Date('2026-11-12T06:45:00Z');
 function fixture() {
   const events = [
-    { id, date: '2099-10-10', time: '19:45', venue: 'QA架空会場', venueUrl: 'https://example.invalid/venue', notes: 'QA架空の備考' },
+    { id, date: '2026-11-14', time: '19:45', venue: 'QA架空会場', venueUrl: 'https://example.invalid/venue', notes: 'QA架空の備考' },
     { id: pastId, date: '2000-01-01', time: '19:00', venue: 'QA過去の会場', notes: '' },
   ];
   const responses = ['join', 'pending', 'absent'].map((status, index) => ({ eventId: id, memberId: `m${index + 1}`, status, comment: '', updatedAt: '2026-01-01T00:00:00Z' }));
+  responses.push(...['m4', 'm24'].map(memberId => ({ eventId: id, memberId, status: 'join', comment: '', updatedAt: '2026-01-01T00:00:00Z' })));
   const deleted = new Set();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -55,16 +57,39 @@ async function setup(language, theme, state) {
     if (!localStorage.getItem('qa-initialized')) {
       localStorage.setItem('fc-sotoyama-language', language);
       localStorage.setItem('fc-sotoyama-theme', theme);
-      localStorage.setItem('fc-sotoyama-last-read-version', 'v1.1-release');
+      localStorage.setItem('fc-sotoyama-last-read-version', 'v1.2-loading-ui');
       localStorage.setItem('qa-initialized', '1');
     }
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.qaClipboard = value; } } });
   }, { language, theme });
   const page = await context.newPage();
+  await page.clock.setFixedTime(fixtureNow);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   return { context, page, errors };
+}
+
+async function checkCardHeader(page, { sameRow = true } = {}) {
+  const layout = await page.locator('.event-top').first().evaluate(header => {
+    const box = element => element.getBoundingClientRect().toJSON();
+    const date = header.querySelector('.date');
+    const time = header.querySelector('.time');
+    const badge = header.querySelector('.countdown');
+    return { header: box(header), date: box(date), time: box(time), badge: box(badge), wrap: getComputedStyle(badge).whiteSpace };
+  });
+  const center = rect => (rect.top + rect.bottom) / 2;
+  assert.ok(layout.date.right <= layout.time.left, JSON.stringify(layout));
+  assert.ok(layout.badge.right <= layout.header.right + 1, JSON.stringify(layout));
+  assert.ok(Math.abs(layout.badge.right - layout.header.right) <= 1, JSON.stringify(layout));
+  if (sameRow) {
+    assert.ok(layout.time.right <= layout.badge.left, JSON.stringify(layout));
+    assert.ok(Math.abs(center(layout.time) - center(layout.badge)) <= 3, JSON.stringify(layout));
+  } else {
+    assert.ok(layout.time.right <= layout.badge.left || layout.time.bottom <= layout.badge.top, JSON.stringify(layout));
+  }
+  assert.equal(layout.wrap, 'nowrap');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 
 for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
@@ -79,16 +104,45 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
       state.release();
       await page.getByText('QA架空会場', { exact: false }).waitFor();
       assert.equal(await page.getByRole('status').count(), 0);
+      assert.equal(await page.locator('header .header-refresh').count(), 0);
+      assert.equal(await page.locator('.card-chevron').count(), 0);
+      assert.equal(await page.locator('.badge.countdown').innerText(), language === 'ja' ? '2日後' : 'In 2 days');
+      await checkCardHeader(page);
       const venue = page.locator('.venue-link').first();
       assert.equal(await venue.getAttribute('href'), 'https://example.invalid/venue');
       assert.equal(await venue.getAttribute('target'), '_blank');
+      if (language === 'ja' && theme === 'light') {
+        // Stub the new tab so this exercises the real click without an external connection.
+        await context.route('https://example.invalid/venue', route => route.fulfill({ body: 'QA venue' }));
+        const [popup] = await Promise.all([page.waitForEvent('popup'), venue.click()]);
+        await popup.waitForURL('https://example.invalid/venue');
+        assert.equal(new URL(page.url()).pathname, '/');
+        await popup.close();
+        await page.locator('.copy-event-button').click();
+        assert.ok((await page.evaluate(() => window.qaClipboard)).includes(productionHomeUrl));
+        assert.equal(new URL(page.url()).pathname, '/');
+        await page.locator('.card-response').click();
+        await page.waitForURL(`**/events/${id}/respond`);
+        await page.goBack();
+        await page.locator('.event-card-hitarea').first().waitFor();
+      }
       await page.locator('.event-card-hitarea').first().click();
       await page.locator('.accordion-trigger').first().waitFor();
       assert.deepEqual(await page.locator('.accordion-trigger').evaluateAll(elements => elements.map(element => element.getAttribute('aria-expanded'))), ['true', 'false', 'false']);
       await page.locator('.accordion-trigger').nth(1).click();
       assert.equal(await page.locator('.accordion-trigger').nth(1).getAttribute('aria-expanded'), 'true');
       await page.locator('.sort-trigger').click();
-      await page.locator('.sort-menu button').last().click();
+      assert.equal(await page.locator('.sort-trigger').innerText(), language === 'ja' ? '並び替え' : 'Sort');
+      const options = page.locator('.sort-menu button');
+      assert.deepEqual(await options.allTextContents(), language === 'ja' ? ['背番号順', '名前順'] : ['Number', 'Name']);
+      assert.equal(await options.first().getAttribute('aria-pressed'), 'true');
+      const goingNames = page.locator('.accordion-section.join .member .name');
+      assert.deepEqual(await goingNames.allTextContents(), ['ともくん', 'お父さん', 'だいき']);
+      await options.last().click();
+      assert.deepEqual(await goingNames.allTextContents(), ['お父さん', 'だいき', 'ともくん']);
+      await page.locator('.sort-trigger').click();
+      await options.first().click();
+      assert.deepEqual(await goingNames.allTextContents(), ['ともくん', 'お父さん', 'だいき']);
       if (language === 'ja' && theme === 'light') {
         await page.locator('a[href$="/respond"]').click();
         await page.locator('select').selectOption('m1');
@@ -158,7 +212,7 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
       await page.locator('nav a[href="/settings"]').click();
       await page.getByRole('link', { name: 'README', exact: true }).click();
       await page.locator('article footer').waitFor();
-      assert.equal(await page.locator('article footer').innerText(), 'v1.2');
+      assert.equal(await page.locator('article footer').innerText(), 'v1.3');
       assert.equal(await page.locator('article').getAttribute('lang'), language);
       assert.ok(await page.locator(`.theme-${theme}`).count());
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -166,11 +220,14 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
       await page.getByRole('link', { name: 'README', exact: true }).waitFor();
       assert.equal(await page.locator('.updates-link-label .unread-dot').count(), 1);
       await page.locator('a[href="/settings/updates"]').click();
-      await page.getByText(language === 'ja' ? '読み込み中の表示を改善しました' : 'Improved the loading display', { exact: true }).waitFor();
-      assert.equal(await page.locator('.update-card').count(), 2);
-      assert.ok((await page.locator('.update-card').nth(1).innerText()).includes('v1.1'));
-      assert.ok((await page.locator('.update-card').nth(1).innerText()).includes('2026-09-23'));
-      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-last-read-version')), 'v1.2-loading-ui');
+      await page.getByText(language === 'ja' ? '操作性を改善しました' : 'Usability improvements', { exact: true }).waitFor();
+      assert.equal(await page.locator('.update-card').count(), 3);
+      const releaseSummary = page.locator('.update-card').first().locator('.update-summary');
+      assert.equal(await releaseSummary.evaluate(element => getComputedStyle(element).whiteSpace), 'pre-line');
+      assert.equal((await releaseSummary.innerText()).split('\n').filter(line => line.startsWith('• ')).length, 3);
+      assert.ok((await page.locator('.update-card').nth(1).innerText()).includes('2026-10-23'));
+      assert.ok((await page.locator('.update-card').nth(2).innerText()).includes('2026-09-23'));
+      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-last-read-version')), 'v1.3-ui');
       if (language === 'ja' && theme === 'light') {
         await page.getByRole('button', { name: '‹ 設定', exact: true }).click();
         await page.locator('.theme-switch').click();
@@ -190,24 +247,47 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
   });
 }
 
-test('real home page: empty, network failure, retry, and stale-data refresh', async () => {
+test('real home page: empty, reload, return, and stale-data failure without a refresh button', async () => {
   const state = fixture(); state.mode = 'empty'; state.release();
   const { context, page } = await setup('en', 'dark', state);
   try {
     await page.goto(app.baseUrl);
     await page.getByText('No events yet', { exact: true }).waitFor();
     state.mode = 'error';
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.reload();
     await page.locator('.error-message[role="alert"]').waitFor();
     assert.equal(await page.getByRole('status').count(), 0);
     assert.equal(await page.getByText('No events yet', { exact: true }).count(), 0);
     state.mode = 'success';
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await page.getByText('QA架空会場', { exact: false }).waitFor();
+    await page.locator('nav a[href="/players"]').click();
+    await page.locator('.player-list').waitFor();
+    state.events[0].venue = 'QA再表示で取得した会場';
+    await page.goBack();
+    await page.getByText('QA再表示で取得した会場', { exact: false }).waitFor();
     state.mode = 'error';
-    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     await page.locator('.error-message[role="alert"]').waitFor();
-    assert.ok(await page.getByText('QA架空会場', { exact: false }).isVisible());
+    assert.ok(await page.getByText('QA再表示で取得した会場', { exact: false }).isVisible());
     assert.equal(await page.getByRole('status').count(), 0);
   } finally { await context.close(); }
 });
+
+for (const [language, theme, label] of [['ja', 'light', 'まもなく'], ['en', 'dark', 'Starting soon']]) {
+  test(`long countdown fits on mobile and desktop: ${language}/${theme}`, async () => {
+    const state = fixture();
+    Object.assign(state.events[0], { date: '2026-11-12', time: '16:30' });
+    state.release();
+    const { context, page } = await setup(language, theme, state);
+    try {
+      await page.goto(app.baseUrl);
+      await page.getByText(label, { exact: true }).waitFor();
+      await checkCardHeader(page);
+      await page.setViewportSize({ width: 320, height: 844 });
+      await checkCardHeader(page, { sameRow: false });
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await checkCardHeader(page);
+    } finally { await context.close(); }
+  });
+}
