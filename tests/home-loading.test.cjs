@@ -46,7 +46,9 @@ function mount(language = 'ja') {
   };
   const dependencies = {
     react: hooks,
-    '@/components/app-shell': { useSettings: () => ({ t: key => translations[language][key] }) },
+    '@/components/app-shell': { useSettings: () => ({ language, t: key => translations[language][key] }) },
+    '@/lib/guest-copy': compile('src/lib/guest-copy.ts'),
+    '@/lib/guest-repository': { guestRepository: { counts: () => Promise.resolve({}) } },
     '@/components/home-loading': { HomeLoading },
     '@/components/ui': {
       Header: props => {

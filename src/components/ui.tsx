@@ -6,6 +6,7 @@ import { getDeviceMemberId } from "@/lib/device-member";
 import { isPastDate, parseDateOnly, parseTimeOnly, tokyoNowParts } from "@/lib/date-time";
 import { copyText, formatEventShareText } from "@/lib/event-share";
 import { APP_VERSION } from "@/lib/app-config";
+import type { AttendanceCounts } from "@/lib/guest-attendance";
 import { useSettings } from "./app-shell";
 export const labels: Record<Status,string> = { join:"参加", pending:"未定", absent:"不参加" };
 type HeaderProps = {
@@ -33,14 +34,15 @@ export function eventCountdown(event:Event,language:"ja"|"en",now=new Date()){co
 type EventCardProps = {
   event: Event;
   responses: Response[];
+  guestCounts?: AttendanceCounts;
   onCopyResult?: (success: boolean) => void;
 };
 
-export function EventCard({ event, responses, onCopyResult }: EventCardProps) {
+export function EventCard({ event, responses, guestCounts, onCopyResult }: EventCardProps) {
   const {language,t}=useSettings();
   const [memberId,setMemberId]=useState<string|null>(null);
   useEffect(()=>setMemberId(getDeviceMemberId()),[]);
-  const counts = {join:0,pending:0,absent:0};
+  const counts = {join:guestCounts?.join ?? 0,pending:guestCounts?.pending ?? 0,absent:guestCounts?.absent ?? 0};
   responses.filter(r=>r.eventId===event.id).forEach(r=>counts[r.status]++);
   const date=parseDateOnly(event.date),time=parseTimeOnly(event.time);
   if(!date||!time)return <article className="event card"><p className="error-message" role="alert">{language==="en"?"Could not read this event date.":"予定の日付を読み込めませんでした。"}</p></article>;

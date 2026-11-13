@@ -18,7 +18,7 @@ export default function UpdatesPage() {
       {appUpdates.map(update => <article className="card update-card" key={update.id}>
         <div className="update-heading"><strong>{update.version}</strong>{update.date&&<time>{update.date}</time>}</div>
         <h2>{update.title[language]}</h2>
-        <p className="update-summary">{update.summary[language]}</p>
+        <p className={update.summary[language].includes("\n• ") ? "update-summary whitespace-pre-line" : "update-summary"}>{update.summary[language]}</p>
         <div className="update-sections">
           {update.sections.map(section => <section key={section.title.ja}>
             <h3>{section.title[language]}</h3>

@@ -24,11 +24,48 @@ function fixture() {
   const deleted = new Set();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  const state = { events, responses, deleted, release, mode: 'success' };
+  const guests = [];
+  const state = { events, responses, guests, deleted, release, mode: 'success', guestFailure: false };
   state.handle = async (route, url) => {
     const method = route.request().method();
     const body = method === 'GET' ? null : route.request().postDataJSON();
     const json = (value, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
+    if (url.pathname === '/api/guest-responses') {
+      if (state.guestFailure) return json({ code: 'FAILED' }, 500);
+      const eventId = method === 'GET' ? url.searchParams.get('eventId') : body.eventId;
+      const rows = guests.filter(guest => guest.eventId === eventId && !deleted.has(guest.eventId));
+      if (method === 'GET' && eventId) return json(rows);
+      if (method === 'GET') {
+        const counts = {};
+        for (const guest of guests) {
+          if (guest.cancelledAt || deleted.has(guest.eventId)) continue;
+          const eventCounts = counts[guest.eventId] ??= { join: 0, pending: 0, absent: 0 };
+          eventCounts[guest.status]++;
+        }
+        return json(counts);
+      }
+      if (!events.some(event => event.id === eventId && !deleted.has(eventId))) return json({ code: 'NOT_FOUND' }, 404);
+      const nameKey = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+      const sameName = body.name ? rows.filter(row => row.id !== body.id && nameKey(row.name) === nameKey(body.name)) : [];
+      const guest = rows.find(row => row.id === body.id);
+      if (method === 'POST' && guest) return json(guest);
+      if (method === 'PATCH' && (!guest || guest.version !== body.version)) return json({ code: 'CONFLICT' }, 409);
+      const changesName = !guest || (body.action === 'edit' && nameKey(guest.name) !== nameKey(body.name));
+      if (changesName && sameName.length && !body.allowDuplicate) return json({ code: 'DUPLICATE_NAME', matches: sameName }, 409);
+      const nameNumber = Math.max(0, ...sameName.map(row => row.nameNumber)) + 1;
+      const now = new Date().toISOString();
+      if (method === 'POST') {
+        const created = { id: body.id, eventId, name: body.name, nameNumber, status: body.status, comment: body.comment,
+          createdAt: now, updatedAt: now, cancelledAt: null, version: 1 };
+        guests.push(created);
+        return json(created, 201);
+      }
+      if (body.action === 'edit') Object.assign(guest, { name: body.name, status: body.status, comment: body.comment, ...(changesName && { nameNumber }) });
+      else guest.cancelledAt = body.action === 'cancel' ? now : null;
+      guest.version++;
+      guest.updatedAt = now;
+      return json(guest);
+    }
     if (url.pathname === '/api/events' && method === 'GET') {
       await gate;
       if (state.mode === 'error') return json({ error: 'QA simulated failure' }, 500);
@@ -66,7 +103,9 @@ async function setup(language, theme, state) {
   await page.clock.setFixedTime(fixtureNow);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push({ text: message.text(), url: message.location().url });
+  });
   return { context, page, errors };
 }
 
@@ -271,6 +310,98 @@ test('real home page: empty, reload, return, and stale-data failure without a re
     await page.locator('.error-message[role="alert"]').waitFor();
     assert.ok(await page.getByText('QA再表示で取得した会場', { exact: false }).isVisible());
     assert.equal(await page.getByRole('status').count(), 0);
+  } finally { await context.close(); }
+});
+
+for (const [language, theme] of [['ja', 'light'], ['en', 'dark']]) {
+  test(`guest attendance, duplicate, cancellation, restoration and combined counts: ${language}/${theme}`, { timeout: 60000 }, async () => {
+    const state = fixture(); state.release();
+    const membersBefore = structuredClone(state.responses);
+    const { context, page, errors } = await setup(language, theme, state);
+    const name = 'ともくん';
+    const nameInput = page.locator('#guest-name');
+    const submit = page.locator('.guest-form button[type="submit"]');
+    const join = page.locator('.accordion-section.join');
+    const respond = async () => {
+      await page.locator('.attendance-action').click();
+      await page.locator('#response-name').selectOption('guest');
+      await nameInput.waitFor();
+    };
+    try {
+      await page.goto(app.baseUrl + '/events/' + id);
+      await respond();
+      await nameInput.fill(name);
+      await page.locator('.guest-form textarea').fill('Guest QA comment');
+      await submit.click();
+      await page.waitForURL(`**/events/${id}?updated=1`);
+      await join.getByText('Guest QA comment', { exact: true }).waitFor();
+      assert.deepEqual(await join.locator('.member .name').allTextContents(),
+        ['ともくん', 'お父さん', 'だいき', language === 'ja' ? 'ともくん ゲスト' : 'ともくん Guest']);
+      assert.match(await join.locator('.accordion-trigger').innerText(), /\(4\)/);
+      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-member-id')), null);
+      await respond();
+      await nameInput.fill(name);
+      await page.locator('.choice.pending').click();
+      const duplicateResponse = page.waitForResponse(response =>
+        response.url() === app.baseUrl + '/api/guest-responses' && response.request().method() === 'POST');
+      await submit.click();
+      const duplicate = await duplicateResponse;
+      assert.equal(duplicate.status(), 409);
+      assert.equal((await duplicate.json()).code, 'DUPLICATE_NAME');
+      await page.getByRole('button', { name: language === 'ja' ? '別人として保存' : 'Save as a different guest' }).click();
+      await page.waitForURL(`**/events/${id}?updated=1`);
+      assert.equal(state.guests[1].nameNumber, 2);
+      assert.equal(state.guests[1].status, 'pending');
+      await page.locator('.accordion-section.pending .accordion-trigger').click();
+      await page.locator('.accordion-section.pending .guest-edit-link').click();
+      await page.locator('.guest-form textarea').fill('Updated guest comment');
+      await submit.click();
+      await page.waitForURL(`**/events/${id}?updated=1`);
+      await page.locator('.accordion-section.pending .accordion-trigger').click();
+      await page.getByText('Updated guest comment', { exact: true }).waitFor();
+      await page.locator('.accordion-section.pending .guest-edit-link').click();
+      page.once('dialog', dialog => dialog.accept());
+      await page.locator('.guest-cancel').click();
+      await page.locator('.guest-form details').filter({ hasText: language === 'ja' ? '取り消し済みのゲスト' : 'Cancelled guests' }).locator('summary').click();
+      assert.ok(state.guests[1].cancelledAt);
+      await page.getByRole('button', { name: language === 'ja' ? '復元する' : 'Restore', exact: true }).click();
+      await page.getByRole('option', { name: language === 'ja' ? 'ともくん（2）' : 'ともくん (2)', exact: true }).waitFor({ state: 'attached' });
+      assert.equal(state.guests[1].cancelledAt, null);
+      assert.equal(state.guests[1].comment, 'Updated guest comment');
+      const history = page.locator('.guest-form details').filter({ hasText: language === 'ja' ? '入力履歴' : 'Recent guest names' });
+      await history.locator('summary').click();
+      await history.getByRole('button', { name: /^(履歴から削除|Remove from history)/ }).click();
+      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-guest-names')), '[]');
+      assert.equal(state.guests.length, 2);
+      await page.locator('nav a[href="/"]').click();
+      await page.locator('.event .pill.join').filter({ hasText: '4' }).waitFor();
+      await page.locator('.copy-event-button').click();
+      const share = await page.evaluate(() => window.qaClipboard);
+      assert.ok(share.includes(language === 'ja' ? '参加：4人　未定：2人' : 'Going: 4  Maybe: 2'), share);
+      assert.deepEqual(state.responses, membersBefore);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const unexpectedErrors = errors.filter(error =>
+        !(error?.url === app.baseUrl + '/api/guest-responses' && /status of 409\b/.test(error.text)));
+      assert.deepEqual(unexpectedErrors, []);
+    } finally { await context.close(); }
+  });
+}
+
+test('guest API failure leaves existing events and member answers accessible', async () => {
+  const state = fixture(); state.release(); state.guestFailure = true;
+  const { context, page } = await setup('en', 'light', state);
+  try {
+    await page.goto(app.baseUrl);
+    await page.locator('.guest-warning').waitFor();
+    await page.locator('.event-card-hitarea').first().click();
+    await page.locator('.guest-warning').waitFor();
+    await page.locator('.accordion-section.join .member').first().waitFor();
+    await page.locator('.attendance-action').click();
+    await page.locator('#response-name').selectOption('m1');
+    await page.locator('textarea').fill('Member still works');
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL(`**/events/${id}?updated=1`);
+    assert.equal(state.responses.find(row => row.memberId === 'm1').comment, 'Member still works');
   } finally { await context.close(); }
 });
 
