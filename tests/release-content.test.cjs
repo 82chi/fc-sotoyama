@@ -13,27 +13,37 @@ const config = require('../src/lib/app-config.ts');
 const updates = require('../src/lib/updates.ts');
 const { formatEventShareText } = require('../src/lib/event-share.ts');
 
-test('v1.3 version and exactly one UI notice; old notices/read-key unchanged', () => {
-  assert.equal(config.APP_VERSION, 'v1.3');
-  assert.equal(updates.latestUpdateId, 'v1.3-ui');
-  assert.equal(updates.appUpdates.length, 3);
-  assert.equal(updates.appUpdates[0].version, 'v1.3');
-  assert.equal(updates.appUpdates[0].date, '2026-11-12');
-  assert.equal(updates.appUpdates[0].sections.length, 0);
-  assert.deepEqual(updates.appUpdates[0].title, { ja: '操作性を改善しました', en: 'Usability improvements' });
-  assert.deepEqual(updates.appUpdates[0].summary.ja.split('\n'), [
+test('v1.4 version and guest notice; old notices/read-key unchanged', () => {
+  const [latest, v13, v12, ...older] = updates.appUpdates;
+  assert.equal(config.APP_VERSION, 'v1.4');
+  assert.equal(updates.latestUpdateId, 'v1.4-guest-attendance');
+  assert.equal(updates.appUpdates.length, 4);
+  assert.equal(new Set(updates.appUpdates.map(update => update.id)).size, 4);
+  assert.equal(latest.id, updates.latestUpdateId);
+  assert.equal(latest.version, config.APP_VERSION);
+  assert.equal(latest.date, '2026-11-14');
+  assert.deepEqual(latest.title, { ja: 'ゲストの出欠回答に対応しました', en: 'Guest attendance is now supported' });
+  for (const language of ['ja', 'en']) {
+    assert.equal(latest.summary[language].split('\n').filter(line => line.startsWith('• ')).length, 5);
+  }
+  assert.equal(v13.id, 'v1.3-ui');
+  assert.equal(v13.version, 'v1.3');
+  assert.equal(v13.date, '2026-11-12');
+  assert.equal(v13.sections.length, 0);
+  assert.deepEqual(v13.title, { ja: '操作性を改善しました', en: 'Usability improvements' });
+  assert.deepEqual(v13.summary.ja.split('\n'), [
     'ホーム画面の予定表示を見やすく調整しました。',
     '',
     '• 開催までの残り時間の表示を改善',
     '• 不要な更新ボタンを削除',
     '• 参加者の並び替えを「背番号順／名前順」の2種類に整理',
   ]);
-  assert.equal(updates.appUpdates[0].summary.en.split('\n').filter(line => line.startsWith('• ')).length, 3);
-  assert.equal(updates.appUpdates[1].id, 'v1.2-loading-ui');
-  assert.equal(updates.appUpdates[1].version, 'v1.2');
-  assert.equal(updates.appUpdates[1].date, '2026-10-23');
-  assert.equal(updates.appUpdates[1].title.ja, '読み込み中の表示を改善しました');
-  assert.deepEqual(updates.appUpdates.slice(2), require('./fixtures/v1.1-updates.json'));
+  assert.equal(v13.summary.en.split('\n').filter(line => line.startsWith('• ')).length, 3);
+  assert.equal(v12.id, 'v1.2-loading-ui');
+  assert.equal(v12.version, 'v1.2');
+  assert.equal(v12.date, '2026-10-23');
+  assert.equal(v12.title.ja, '読み込み中の表示を改善しました');
+  assert.deepEqual(older, require('./fixtures/v1.1-updates.json'));
   assert.equal(updates.LAST_READ_VERSION_KEY, 'fc-sotoyama-last-read-version');
 });
 test('sharing keeps the existing production homepage in both languages', () => {

@@ -137,6 +137,7 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
     const { context, page, errors } = await setup(language, theme, state);
     try {
       await page.goto(app.baseUrl);
+      assert.equal((await page.locator('header .brand small').innerText()).trim(), 'v1.4');
       await page.getByRole('status').waitFor();
       assert.equal(await page.locator('[role="status"] [class*="ball"]').evaluate(element => getComputedStyle(element, '::before').animationName), 'none');
       assert.equal(await page.getByText(language === 'ja' ? '予定はまだありません' : 'No events yet', { exact: true }).count(), 0);
@@ -251,7 +252,7 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
       await page.locator('nav a[href="/settings"]').click();
       await page.getByRole('link', { name: 'README', exact: true }).click();
       await page.locator('article footer').waitFor();
-      assert.equal(await page.locator('article footer').innerText(), 'v1.3');
+      assert.equal(await page.locator('article footer').innerText(), 'v1.4');
       assert.equal(await page.locator('article').getAttribute('lang'), language);
       assert.ok(await page.locator(`.theme-${theme}`).count());
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -259,14 +260,18 @@ for (const language of ['ja', 'en']) for (const theme of ['light', 'dark']) {
       await page.getByRole('link', { name: 'README', exact: true }).waitFor();
       assert.equal(await page.locator('.updates-link-label .unread-dot').count(), 1);
       await page.locator('a[href="/settings/updates"]').click();
-      await page.getByText(language === 'ja' ? '操作性を改善しました' : 'Usability improvements', { exact: true }).waitFor();
-      assert.equal(await page.locator('.update-card').count(), 3);
+      await page.getByText(language === 'ja' ? 'ゲストの出欠回答に対応しました' : 'Guest attendance is now supported', { exact: true }).waitFor();
+      const updateCards = page.locator('.update-card');
+      assert.equal(await updateCards.count(), 4);
+      assert.ok((await updateCards.first().innerText()).includes(language === 'ja' ? 'ゲストの出欠回答に対応しました' : 'Guest attendance is now supported'));
+      assert.ok((await updateCards.first().innerText()).includes('2026-11-14'));
       const releaseSummary = page.locator('.update-card').first().locator('.update-summary');
       assert.equal(await releaseSummary.evaluate(element => getComputedStyle(element).whiteSpace), 'pre-line');
-      assert.equal((await releaseSummary.innerText()).split('\n').filter(line => line.startsWith('• ')).length, 3);
-      assert.ok((await page.locator('.update-card').nth(1).innerText()).includes('2026-10-23'));
-      assert.ok((await page.locator('.update-card').nth(2).innerText()).includes('2026-09-23'));
-      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-last-read-version')), 'v1.3-ui');
+      assert.equal((await releaseSummary.innerText()).split('\n').filter(line => line.startsWith('• ')).length, 5);
+      assert.ok((await updateCards.nth(1).innerText()).includes('2026-11-12'));
+      assert.ok((await updateCards.nth(2).innerText()).includes('2026-10-23'));
+      assert.ok((await updateCards.nth(3).innerText()).includes('2026-09-23'));
+      assert.equal(await page.evaluate(() => localStorage.getItem('fc-sotoyama-last-read-version')), 'v1.4-guest-attendance');
       if (language === 'ja' && theme === 'light') {
         await page.getByRole('button', { name: '‹ 設定', exact: true }).click();
         await page.locator('.theme-switch').click();
