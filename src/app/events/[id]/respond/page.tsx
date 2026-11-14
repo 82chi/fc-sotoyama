@@ -8,6 +8,11 @@ import { getDeviceMemberId, setDeviceMemberIdIfUnset } from "@/lib/device-member
 import { Event, Status } from "@/lib/types";
 import { formatDate } from "@/components/ui";
 import { useSettings } from "@/components/app-shell";
+import { AttendanceFields } from "@/components/attendance-fields";
+import { GuestResponseForm } from "@/components/guest-response-form";
+import { guestCopy } from "@/lib/guest-copy";
+
+const guestOption = "guest";
 
 export default function Respond() {
   const { id } = useParams<{ id: string }>();
@@ -24,15 +29,18 @@ export default function Respond() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [confirmMemberId, setConfirmMemberId] = useState<string | null>(null);
-  const statusText: Record<Status, string> = { join: t("going"), pending: t("maybe"), absent: t("notGoing") };
+  const [initialGuestId, setInitialGuestId] = useState<string | null>(null);
+  const isGuest = selectedMemberId === guestOption;
   const selectedMember = members.find(member => member.id === selectedMemberId);
   const deviceMember = members.find(member => member.id === deviceMemberId);
   const confirmMember = members.find(member => member.id === confirmMemberId);
 
   useEffect(() => {
     const savedMemberId = getDeviceMemberId();
+    const guestId = new URLSearchParams(window.location.search).get("guest");
     setDeviceMemberIdState(savedMemberId);
-    setSelectedMemberId(savedMemberId || "");
+    setInitialGuestId(guestId);
+    setSelectedMemberId(guestId ? guestOption : savedMemberId || "");
   }, []);
 
   useEffect(() => {
@@ -50,7 +58,7 @@ export default function Respond() {
     setError("");
     setStatus("join");
     setComment("");
-    if (!selectedMemberId) {
+    if (!selectedMemberId || selectedMemberId === guestOption) {
       setResponseLoading(false);
       return () => { active = false; };
     }
@@ -70,7 +78,7 @@ export default function Respond() {
 
   function requestSubmit(formEvent: FormEvent) {
     formEvent.preventDefault();
-    if (!selectedMemberId || saving || responseLoading || eventLoading) return;
+    if (!selectedMember || saving || responseLoading || eventLoading) return;
     let currentDeviceMemberId = deviceMemberId;
     try {
       currentDeviceMemberId = getDeviceMemberId();
@@ -111,7 +119,7 @@ export default function Respond() {
 
   return <main className="app">
     <button className="back" onClick={() => router.push(`/events/${id}`)}>‹ {t("backDetail")}</button>
-    <form className="form-card response-form" onSubmit={requestSubmit}>
+    <div className="form-card response-form">
       <h1>{t("attendanceAnswer")}</h1>
       {eventLoading ? <div className="response-event-loading"><span className="spinner"/>{t("loading")}</div> : eventData ? <section className="response-event-summary" aria-label={t("currentEvent")}>
         <strong>{formatDate(eventData.date, language)}</strong>
@@ -123,22 +131,25 @@ export default function Respond() {
       {selectedMember && <p className="device-member-note">{language === "ja" ? `${selectedMember.name}として回答します` : `Responding as ${selectedMember.name}`}</p>}
       {error && <p className="error-message" role="alert">{error}</p>}
       <div className="field">
-        <label>{t("yourName")}</label>
-        <select value={selectedMemberId} onChange={changeEvent => setSelectedMemberId(changeEvent.target.value)} required disabled={saving}>
+        <label htmlFor="response-name">{t("yourName")}</label>
+        <select id="response-name" value={selectedMemberId} onChange={changeEvent => {
+          setInitialGuestId(null);
+          setSelectedMemberId(changeEvent.target.value);
+        }} disabled={saving}>
           <option value="">{t("yourName")}</option>
           {members.filter(member => member.active).map(member => <option value={member.id} key={member.id}>{member.number === null ? "-" : member.number}　{member.name}</option>)}
+          <option value={guestOption}>{guestCopy[language].choose}</option>
         </select>
       </div>
-      <div className="field">
-        <label>{t("attendanceAnswer")}</label>
-        <div className="choice-grid">{(["join", "pending", "absent"] as Status[]).map(choice => <button type="button" disabled={responseLoading || saving} className={`choice ${choice} ${status === choice ? "selected" : ""}`} onClick={() => setStatus(choice)} key={choice}>{choice === "join" ? "✓ " : choice === "pending" ? "▲ " : "× "}{statusText[choice]}</button>)}</div>
-      </div>
-      <div className="field optional response-comment">
-        <label>{t("comment")} <small>{language === "ja" ? "任意" : "Optional"}</small></label>
-        <textarea value={comment} disabled={responseLoading || saving} onChange={changeEvent => setComment(changeEvent.target.value)} placeholder={language === "ja" ? "少し遅れます、途中で帰ります など" : "Running late, leaving early, etc."}/>
-      </div>
-      <button className="primary large-action" type="submit" disabled={submitDisabled}>{saving ? t("submitting") : responseLoading ? t("responseLoading") : t("submit")}</button>
-    </form>
+      {isGuest ? <GuestResponseForm key={id} eventId={id} initialGuestId={initialGuestId}
+        disabled={eventLoading || !eventData} saving={saving} setSaving={setSaving}
+        onSaved={() => router.push(`/events/${id}?updated=1`)}/>
+        : <form onSubmit={requestSubmit}>
+          <AttendanceFields status={status} comment={comment} disabled={responseLoading || saving}
+            onStatus={setStatus} onComment={setComment}/>
+          <button className="primary large-action" type="submit" disabled={submitDisabled}>{saving ? t("submitting") : responseLoading ? t("responseLoading") : t("submit")}</button>
+        </form>}
+    </div>
     {confirmMemberId && deviceMember && confirmMember && <div className="modal-backdrop" role="presentation"><section className="confirm-dialog member-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="member-confirm-title">
       <h2 id="member-confirm-title">{language === "ja" ? "回答者を確認" : "Confirm player"}</h2>
       <p>{language === "ja" ? <>この端末では「{deviceMember.name}」が設定されています。<br/>「{confirmMember.name}」として回答しますか？</> : <>This device is set to “{deviceMember.name}”.<br/>Respond as “{confirmMember.name}”?</>}</p>
