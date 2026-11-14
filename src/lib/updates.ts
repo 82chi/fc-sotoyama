@@ -11,6 +11,20 @@ export type AppUpdate = {
 
 export const appUpdates: AppUpdate[] = [
   {
+    id: "v1.4-guest-attendance",
+    version: "v1.4",
+    date: "2026-11-14",
+    title: {
+      ja: "ゲストの出欠回答に対応しました",
+      en: "Guest attendance is now supported",
+    },
+    summary: {
+      ja: "• チームメンバー以外も、名前を入力して出欠回答できるようになりました。\n• 参加・未定・不参加を選択できます。\n• ゲスト回答の編集・取り消し・復元に対応しました。\n• 同名ゲストを区別して管理できます。\n• ホーム・予定詳細・共有文の参加人数にゲストを反映します。",
+      en: "• Guests can enter their name to respond to an event.\n• They can choose Going, Maybe, or Not Going.\n• Guest responses can be edited, canceled, and restored.\n• Guests with the same name can be distinguished.\n• Guest attendance is included in the counts on Home, in event details, and in shared event messages.",
+    },
+    sections: [],
+  },
+  {
     id: "v1.3-ui",
     version: "v1.3",
     date: "2026-11-12",
